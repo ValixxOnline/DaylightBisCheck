@@ -208,7 +208,70 @@ local function questFinisher(db, questId)
     return name
 end
 
-local function questRow(db, questId, zoneId)
+local function overlaps(mask, factionMask)
+    while mask > 0 and factionMask > 0 do
+        if mask % 2 == 1 and factionMask % 2 == 1 then
+            return true
+        end
+        mask = math.floor(mask / 2)
+        factionMask = math.floor(factionMask / 2)
+    end
+    return false
+end
+
+local storedSide
+
+local function sideFromSources(questId)
+    if not storedSide then
+        storedSide = {}
+        for _, src in pairs(ns.Sources or {}) do
+            if type(src) == "table" and type(src.q) == "table" then
+                for i = 1, #src.q do
+                    local quest = src.q[i]
+                    if type(quest) == "table" and (quest[3] == 1 or quest[3] == 2) then
+                        storedSide[quest[1]] = quest[3]
+                    end
+                end
+            end
+        end
+    end
+    return storedSide[questId]
+end
+
+-- Questie race masks include Forever bits above 32, so the overlap is counted by hand.
+local function questSide(db, questId, stored)
+    if db and db.Quest and db.Quest.requiredRaces then
+        local mask = db.Quest.requiredRaces(questId)
+        local masks = db.Enum and db.Enum.factionRaceMasks
+        if not secret(mask) and type(mask) == "number" and mask > 0 and type(masks) == "table" then
+            local alliance = masks.Alliance
+            local horde = masks.Horde
+            if type(alliance) == "number" and type(horde) == "number" then
+                local forAlliance = overlaps(mask, alliance)
+                local forHorde = overlaps(mask, horde)
+                if forAlliance and not forHorde then
+                    return "A"
+                end
+                if forHorde and not forAlliance then
+                    return "H"
+                end
+                if forAlliance and forHorde then
+                    return nil
+                end
+            end
+        end
+    end
+    stored = stored or sideFromSources(questId)
+    if stored == 1 then
+        return "A"
+    end
+    if stored == 2 then
+        return "H"
+    end
+    return nil
+end
+
+local function questRow(db, questId, zoneId, stored)
     local name = questName(db, questId)
     if not name then
         return nil, true
@@ -224,6 +287,7 @@ local function questRow(db, questId, zoneId)
         npc = name,
         who = questFinisher(db, questId),
         place = areaName(zoneId),
+        side = questSide(db, questId, stored),
     }
 end
 
@@ -363,7 +427,7 @@ local function addLocal(itemId, rows, db)
     if not hasKind(rows, "quest") and type(src.q) == "table" then
         for i = 1, #src.q do
             local quest = src.q[i]
-            local row, pending = questRow(db, quest[1], quest[2])
+            local row, pending = questRow(db, quest[1], quest[2], quest[3])
             if pending then
                 waiting = true
             elseif row then

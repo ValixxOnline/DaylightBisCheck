@@ -40,22 +40,30 @@ function Tooltip.Fill(lines, itemId)
         lines.Text(ns.L("UNKNOWN_DROP"))
         return
     end
-    local function addOrigin(row)
-        if row.kind == "quest" then
-            local text = row.npc
-            if row.who then
-                text = text .. " · " .. row.who
+    local function addRow(label, value)
+        if type(value) ~= "string" or value == "" then
+            return
+        end
+        lines.Row(label, value)
+    end
+    local function addOrigin(rowData)
+        if rowData.kind == "quest" then
+            local questName = rowData.npc
+            if rowData.side == "A" or rowData.side == "H" then
+                questName = "[" .. rowData.side .. "] " .. questName
             end
-            lines.Row(row.place or ns.L("QUEST"), text)
-        elseif row.kind == "vendor" then
-            lines.Row(ns.L("VENDOR"), row.npc)
-        elseif row.kind == "note" then
-            lines.Text(row.npc)
+            addRow(ns.L("QUEST"), questName)
+            addRow(ns.L("ZONE"), rowData.place)
+            addRow(ns.L("FROM"), rowData.who)
+        elseif rowData.kind == "vendor" then
+            addRow(ns.L("VENDOR"), rowData.npc)
+        elseif rowData.kind == "note" then
+            lines.Text(rowData.npc)
         else
-            local place = row.place or ns.L("DROP")
-            local chance = row.chance and string.format("%.1f%%", row.chance) or ""
-            local who = row.boss and (ns.L("BOSS") .. ": " .. row.npc) or row.npc
-            lines.Row(place, who .. (chance ~= "" and ("  " .. chance) or ""))
+            local chance = rowData.chance and string.format("%.1f%%", rowData.chance) or ""
+            local who = rowData.boss and (ns.L("BOSS") .. ": " .. rowData.npc) or rowData.npc
+            addRow(ns.L("DROP"), who .. (chance ~= "" and ("  " .. chance) or ""))
+            addRow(ns.L("ZONE"), rowData.place)
         end
     end
     local shown = 0
@@ -69,10 +77,10 @@ function Tooltip.Fill(lines, itemId)
             if row.rank then
                 prof = prof .. " " .. row.rank
             end
-            lines.Row(ns.L("CRAFTED"), prof)
+            addRow(ns.L("CRAFTED"), prof)
             shown = shown + 1
             if row.recipe then
-                lines.Row(ns.L("RECIPE"), row.recipe)
+                addRow(ns.L("RECIPE"), row.recipe)
                 shown = shown + 1
             end
             if row.trainer then
@@ -87,26 +95,19 @@ function Tooltip.Fill(lines, itemId)
                 shown = shown + 1
             end
         elseif row.kind == "quest" then
-            local text = row.npc
-            if row.who then
-                text = text .. " · " .. row.who
-            end
-            lines.Row(row.place or ns.L("QUEST"), text)
+            addOrigin(row)
             shown = shown + 1
         elseif row.kind == "vendor" then
-            lines.Row(ns.L("VENDOR"), row.npc)
+            addOrigin(row)
             shown = shown + 1
         elseif row.kind == "rep" then
-            lines.Row(ns.L("REPUTATION"), row.npc)
+            addRow(ns.L("REPUTATION"), row.npc)
             shown = shown + 1
         elseif row.kind == "pvp" then
             lines.Text(row.npc)
             shown = shown + 1
         else
-            local place = row.place or ns.L("DROP")
-            local chance = row.chance and string.format("%.1f%%", row.chance) or ""
-            local who = row.boss and (ns.L("BOSS") .. ": " .. row.npc) or row.npc
-            lines.Row(place, who .. (chance ~= "" and ("  " .. chance) or ""))
+            addOrigin(row)
             shown = shown + 1
         end
     end
