@@ -1,0 +1,27 @@
+## Interface: 16001, 16002
+## Title: Valixx's BiS Check (DaylightUI Plugin)
+## Notes: Generates a Best-in-Slot set for your class, level, and spec, and shows where each piece drops.
+## Notes-deDE: Erzeugt ein Best-in-Slot-Set für Klasse, Level und Spec und zeigt, wo jedes Teil droppt.
+## Author: Valixx
+## Version: 1.0.0
+## Dependencies: DaylightUI
+## OptionalDeps: QuestieDB
+## Category: Valixx's
+## Group: DaylightBisCheck
+## IconTexture: Interface\AddOns\DaylightBisCheck\Media\icon.png
+## SavedVariablesPerCharacter: DaylightBisCheckCharDB
+## X-Valixx-Hub: 1
+
+Locale.lua
+Hub.lua
+Data\Items.lua
+Data\Sources.lua
+Catalog.lua
+Spec.lua
+Score.lua
+Drops.lua
+Generate.lua
+Tooltip.lua
+UI\Window.lua
+Options.lua
+Core.lua
