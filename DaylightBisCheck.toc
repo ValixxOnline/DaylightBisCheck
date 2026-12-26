@@ -3,7 +3,7 @@
 ## Notes: Generates a Best-in-Slot set for your class, level, and spec, and shows where each piece drops.
 ## Notes-deDE: Erzeugt ein Best-in-Slot-Set für Klasse, Level und Spec und zeigt, wo jedes Teil droppt.
 ## Author: Valixx
-## Version: 1.0.0
+## Version: 1.0.1
 ## Dependencies: DaylightUI
 ## OptionalDeps: QuestieDB
 ## Category: Valixx's

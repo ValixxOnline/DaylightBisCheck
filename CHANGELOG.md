@@ -1,5 +1,12 @@
 # Changelog
 
+Each version lists Feature, Fix, and Changed. Tag notes and the GitHub release use the same groups.
+
+## 1.0.1
+
+### Changed
+- Source lines on item tooltips show only while the BiS Check window is open.
+
 ## 1.0.0
 
 - Generates a Best-in-Slot set for your class, level, and spec, within the level range.

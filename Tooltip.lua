@@ -24,6 +24,9 @@ function Tooltip.Fill(lines, itemId)
     if not enabled() or type(itemId) ~= "number" then
         return
     end
+    if not ns.Window or not ns.Window.Shown or not ns.Window.Shown() then
+        return
+    end
     if not ns.Catalog.Get(itemId) and not isBis(itemId) then
         return
     end

@@ -398,6 +398,10 @@ local function build()
     return frame
 end
 
+function Window.Shown()
+    return frame and frame:IsShown() and true or false
+end
+
 function Window.Toggle()
     if ns.db and ns.db.enabled == false then
         return

@@ -4,7 +4,7 @@ Daylight UI plugin. `/bis` opens a character window with the slots around the mo
 
 ![Valixx's BiS Check](Screenshots/banner.png)
 
-Hover a slot for the item tooltip. The tooltip shows the quest, craft, vendor, reputation, or drop, with the dungeon or zone, the NPC, and the drop chance when QuestieDB is installed.
+While the window is open, item tooltips show the quest, craft, vendor, reputation, or drop, with the dungeon or zone, the NPC, and the drop chance when QuestieDB is installed.
 
 ![Character window](Screenshots/window.png)
 
