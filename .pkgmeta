@@ -1,0 +1,13 @@
+package-as: DaylightBisCheck
+
+ignore:
+  - Screenshots
+  - .github
+  - .gitignore
+  - Tools
+
+manual-changelog:
+  filename: CHANGELOG.md
+  markup-type: markdown
+
+enable-nolib-creation: no
