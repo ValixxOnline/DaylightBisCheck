@@ -38,6 +38,9 @@ local function wornId(slot)
 end
 
 local function relevant(item, ctx, band)
+    if ctx.levelLimit == false then
+        return true
+    end
     local mark = item.req > 0 and item.req or item.ilvl
     if ctx.level >= ctx.cap then
         return mark >= ctx.cap - band or item.ilvl >= ctx.cap - band
@@ -79,10 +82,22 @@ end
 
 function Generate.Run()
     local ctx = ns.Spec.Context()
+    ctx.levelLimit = not ns.db or ns.db.levelLimit ~= false
     local band = ctx.band
     local pool = {}
+    local skipRep = not ns.db or ns.db.skipRep ~= false
+    local boeOnly = ns.db and ns.db.boeOnly == true
+    if ns.Spec.ClearReputationPending then
+        ns.Spec.ClearReputationPending()
+    end
+    if ns.Score.ClearPending then
+        ns.Score.ClearPending()
+    end
     ns.Catalog.Each(function(item)
-        if ns.Spec.CanWear(item, ctx) then
+        if boeOnly and item.bind ~= 2 then
+            return
+        end
+        if ns.Spec.CanWear(item, ctx) and ns.Spec.CanObtain(item.id, ctx.faction) and (not skipRep or ns.Spec.HasReputation(item.id)) then
             pool[#pool + 1] = item
         end
     end)
@@ -98,11 +113,81 @@ function Generate.Run()
         return best
     end
 
+    local function weaponSetScore(mainId, offId)
+        local main = mainId and ns.Catalog.Get(mainId)
+        local off = offId and ns.Catalog.Get(offId)
+        local total = main and ns.Score.Hand(main, ctx.spec, false) or 0
+        if off then
+            total = total + ns.Score.Hand(off, ctx.spec, true)
+        end
+        return total
+    end
+
+    local function chooseDualWeapons()
+        local useBand = band
+        local twoBest, pair
+        while useBand <= band + 12 do
+            local two, mains, offs = {}, {}, {}
+            for i = 1, #pool do
+                local item = pool[i]
+                if item.classID == 2 and relevant(item, ctx, useBand) then
+                    if item.inv == 17 then
+                        two[#two + 1] = item
+                    end
+                    if item.inv == 13 or item.inv == 21 then
+                        mains[#mains + 1] = item
+                    end
+                    if item.inv == 13 or item.inv == 22 then
+                        offs[#offs + 1] = item
+                    end
+                end
+            end
+            for i = 1, #two do
+                twoBest = better(twoBest, { item = two[i], score = ns.Score.Of(two[i], ctx.spec) })
+            end
+            for i = 1, #mains do
+                local main = mains[i]
+                local off, offScore
+                for j = 1, #offs do
+                    local other = offs[j]
+                    if other.id ~= main.id then
+                        local score = ns.Score.Hand(other, ctx.spec, true)
+                        if not off or score > offScore or (score == offScore and other.id < off.id) then
+                            off = other
+                            offScore = score
+                        end
+                    end
+                end
+                local score = ns.Score.Hand(main, ctx.spec, false) + (offScore or 0)
+                if not pair or score > pair.score or (score == pair.score and main.id < pair.main.id) then
+                    pair = { main = main, off = off, score = score }
+                end
+            end
+            if twoBest or pair then
+                break
+            end
+            useBand = useBand + 3
+        end
+        if pair and pair.off and pair.main.inv == 13 and pair.off.inv == 13 and (pair.off.dps or 0) > (pair.main.dps or 0) then
+            pair.main, pair.off = pair.off, pair.main
+            pair.score = weaponSetScore(pair.main.id, pair.off.id)
+        end
+        if pair and (not twoBest or pair.score > twoBest.score) then
+            return pair.main.id, pair.off and pair.off.id or nil
+        end
+        if twoBest then
+            return twoBest.item.id, nil
+        end
+        return nil, nil
+    end
+
     local picks = {}
     local taken = {}
-    local widen = band
+    local dualWeapons = wantsDual(ctx)
     for _, row in ipairs(SLOTS) do
-        if row.slot == 17 then
+        if row.slot == 16 and dualWeapons then
+            picks[16], picks[17] = chooseDualWeapons()
+        elseif row.slot == 17 and not dualWeapons then
             local main = picks[16]
             local mainItem = main and ns.Catalog.Get(main)
             if mainItem and mainItem.inv == 17 then
@@ -118,7 +203,7 @@ function Generate.Run()
                             local dual = wantsDual(ctx)
                             local ok = dual and weapon or (not dual and (not weapon or ctx.dual))
                             if ok and not taken[item.id] then
-                                best = consider(best, item, ns.Score.Of(item, ctx.spec), taken)
+                                best = consider(best, item, ns.Score.Of(item, ctx.spec, item.classID == 2), taken)
                             end
                         end
                     end
@@ -177,16 +262,36 @@ function Generate.Run()
 
         local worn = wornId(row.slot)
         local chosen = picks[row.slot]
-        if worn and worn ~= chosen then
+        if (not dualWeapons or (row.slot ~= 16 and row.slot ~= 17)) and worn and worn ~= chosen then
             local wornItem = ns.Catalog.Get(worn)
             local chosenItem = chosen and ns.Catalog.Get(chosen)
-            if wornItem and ns.Spec.CanWear(wornItem, ctx) then
-                local wornScore = ns.Score.Of(wornItem, ctx.spec)
-                local chosenScore = chosenItem and ns.Score.Of(chosenItem, ctx.spec) or -1
+            if wornItem and ns.Spec.CanWear(wornItem, ctx) and ns.Spec.CanObtain(worn, ctx.faction) then
+                local off = row.slot == 17
+                local wornScore = ns.Score.Of(wornItem, ctx.spec, off and wornItem.classID == 2)
+                local chosenScore = chosenItem and ns.Score.Of(chosenItem, ctx.spec, off and chosenItem.classID == 2) or -1
                 if wornScore >= chosenScore then
                     picks[row.slot] = worn
                 end
             end
+        end
+    end
+
+    if dualWeapons then
+        local wornMain = wornId(16)
+        local wornOff = wornId(17)
+        local wornMainItem = wornMain and ns.Catalog.Get(wornMain)
+        local wornOffItem = wornOff and ns.Catalog.Get(wornOff)
+        if wornMainItem and wornMainItem.inv == 17 then
+            wornOff = nil
+            wornOffItem = nil
+        end
+        local wornOk = wornMainItem and ns.Spec.CanWear(wornMainItem, ctx) and ns.Spec.CanObtain(wornMain, ctx.faction)
+        if wornOk and wornOff and (not wornOffItem or not ns.Spec.CanWear(wornOffItem, ctx) or not ns.Spec.CanObtain(wornOff, ctx.faction)) then
+            wornOk = false
+        end
+        if wornOk and weaponSetScore(wornMain, wornOff) >= weaponSetScore(picks[16], picks[17]) then
+            picks[16] = wornMain
+            picks[17] = wornOff
         end
     end
 
@@ -212,4 +317,8 @@ end
 
 function Generate.Worn(slot)
     return wornId(slot)
+end
+
+function Generate.Relevant(item, ctx, band)
+    return relevant(item, ctx, band or (ctx and ctx.band) or 3)
 end

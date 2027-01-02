@@ -3,9 +3,9 @@
 ## Notes: Generates a Best-in-Slot set for your class, level, and spec, and shows where each piece drops.
 ## Notes-deDE: Erzeugt ein Best-in-Slot-Set für Klasse, Level und Spec und zeigt, wo jedes Teil droppt.
 ## Author: Valixx
-## Version: 1.0.2
+## Version: 1.1.0
 ## Dependencies: DaylightUI
-## OptionalDeps: QuestieDB
+## OptionalDeps: QuestieDB, Pawn, GloweyGear, SharpiesGearJudge
 ## Category: Valixx's
 ## Group: DaylightBisCheck
 ## IconTexture: Interface\AddOns\DaylightBisCheck\Media\icon.png
@@ -16,12 +16,18 @@ Locale.lua
 Hub.lua
 Data\Items.lua
 Data\Sources.lua
+Data\Reputation.lua
+Data\Weights.lua
 Catalog.lua
 Spec.lua
 Score.lua
 Drops.lua
 Generate.lua
+Auction.lua
+Upgrade.lua
+Marks.lua
 Tooltip.lua
 UI\Window.lua
+UI\Auction.lua
 Options.lua
 Core.lua

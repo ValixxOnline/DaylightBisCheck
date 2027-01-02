@@ -5,7 +5,7 @@
 const fs = require("fs");
 const path = require("path");
 
-const BUILD = "1.60.1.71542";
+const BUILD = "1.60.1.71619";
 const CACHE = path.join(process.env.TEMP || "/tmp", "bischeck-cache");
 const TABLES = path.join(CACHE, BUILD);
 const DB = path.join(CACHE, "wowsims-db.json");

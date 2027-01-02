@@ -4,8 +4,10 @@
 const fs = require("fs");
 const path = require("path");
 
-const BUILD = "1.60.1.71542";
+const BUILD = "1.60.1.71619";
 const CACHE = path.join(process.env.TEMP || "/tmp", "bischeck-cache", BUILD);
+const DB = path.join(process.env.TEMP || "/tmp", "bischeck-cache", "wowsims-db.json");
+const DB_URL = "https://raw.githubusercontent.com/wowsims/forever/master/assets/database/db.json";
 const OUT = path.join(__dirname, "..", "Data", "Items.lua");
 
 const GEAR = new Set([1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 20, 21, 22, 23, 25, 26, 28]);
@@ -13,6 +15,18 @@ const SLOT_INDEX = { 1: 0, 4: 0, 5: 0, 7: 0, 17: 0, 20: 0, 3: 1, 6: 1, 8: 1, 10:
 const TWO_HAND = new Set([1, 5, 6, 8, 10, 20]);
 const RANGED = new Set([2, 3, 18]);
 const SKIP_NAME = /^(deprecated|test |qa |monster |npc |unused|old |\[ph\]|ph )/i;
+// wowsims Stat enum -> client item-mod ids used by Score.lua. Armor stays on the armor field.
+const SIM_STAT = {
+    0: 4, 1: 3, 2: 7, 3: 5, 4: 41, 5: 42, 6: 89, 7: 85, 8: 87, 9: 84, 10: 86, 11: 88,
+    12: 47, 13: 6, 14: 38, 15: 39, 16: 40, 17: 31, 18: 32, 19: 36, 20: 44, 21: 37,
+    22: 12, 23: 15, 24: 48, 25: 13, 26: 14, 28: 50, 29: 1, 30: 0, 31: 43, 39: 46,
+};
+const ARMOR_INV = { 1: 1, 2: 2, 3: 3, 4: 16, 5: 5, 6: 9, 7: 10, 8: 6, 9: 7, 10: 8, 11: 11, 12: 12 };
+const HAND_INV = { 1: 21, 2: 13, 3: 22, 4: 17 };
+const WEAPON_SUB = { 1: [0, 1], 2: [15, 15], 3: [13, 13], 4: [4, 5], 6: [6, 6], 8: [10, 10], 9: [7, 8] };
+const RANGED_SUB = { 1: 2, 2: 18, 3: 3, 4: 16, 5: 19 };
+const RANGED_INV = { 1: 15, 2: 26, 3: 26, 4: 25, 5: 26, 6: 28, 7: 28, 8: 28, 9: 28 };
+const RELIC_SUB = { 6: 8, 7: 7, 8: 9 };
 
 function parseCsv(text) {
     const rows = [];
@@ -155,8 +169,114 @@ function luaString(s) {
     return '"' + String(s).replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"';
 }
 
+async function loadDb() {
+    fs.mkdirSync(path.dirname(DB), { recursive: true });
+    if (!fs.existsSync(DB) || fs.statSync(DB).size === 0) {
+        const res = await fetch(DB_URL);
+        if (!res.ok) throw new Error("wowsims db " + res.status);
+        fs.writeFileSync(DB, await res.text());
+    }
+    return JSON.parse(fs.readFileSync(DB, "utf8"));
+}
+
+function classMask(list) {
+    if (!Array.isArray(list) || list.length === 0) return -1;
+    let mask = 0;
+    for (const classId of list) {
+        const id = num(classId);
+        if (id > 0) mask += 2 ** (id - 1);
+    }
+    return mask || -1;
+}
+
+function simFacts(item, it) {
+    const scale = item.scalingOptions && (item.scalingOptions["0"] || item.scalingOptions[0]);
+    if (!scale) return null;
+    const quality = num(item.quality);
+    if (quality < 2 || quality > 5) return null;
+    const req = num(item.reqLvl);
+    const ilvl = num(scale.ilvl);
+    if (req > 63 || ilvl <= 1 || ilvl > 92) return null;
+    const name = item.name || "";
+    if (!name || SKIP_NAME.test(name)) return null;
+
+    let cls = it ? num(it.ClassID) : 0;
+    let sub = it ? num(it.SubclassID) : 0;
+    let inv = it ? num(it.InventoryType) : 0;
+    if (!GEAR.has(inv)) {
+        const type = num(item.type);
+        if (ARMOR_INV[type]) {
+            inv = ARMOR_INV[type];
+            cls = 4;
+            sub = num(item.armorType);
+        } else if (type === 13 && num(item.weaponType) === 7) {
+            inv = 14;
+            cls = 4;
+            sub = 6;
+        } else if (type === 13 && num(item.weaponType) === 5) {
+            inv = 23;
+            cls = 4;
+            sub = 0;
+        } else if (type === 13) {
+            inv = HAND_INV[num(item.handType)] || 0;
+            cls = 2;
+            const pair = WEAPON_SUB[num(item.weaponType)];
+            sub = pair ? pair[num(item.handType) === 4 ? 1 : 0] : 0;
+        } else if (type === 14) {
+            const ranged = num(item.rangedWeaponType);
+            inv = RANGED_INV[ranged] || 0;
+            if (RELIC_SUB[ranged]) {
+                cls = 4;
+                sub = RELIC_SUB[ranged];
+            } else {
+                cls = 2;
+                sub = RANGED_SUB[ranged] || 0;
+            }
+        }
+    }
+    if ((cls !== 2 && cls !== 4) || !GEAR.has(inv)) return null;
+
+    const stats = [];
+    let armor = 0;
+    const rawStats = scale.stats || {};
+    for (const key of Object.keys(rawStats)) {
+        const sim = num(key);
+        const value = Math.round(Number(rawStats[key]));
+        if (!value) continue;
+        if (sim === 27) {
+            armor = value;
+            continue;
+        }
+        const stat = SIM_STAT[sim];
+        if (stat == null) continue;
+        stats.push(stat + ":" + value);
+    }
+    stats.sort((a, b) => Number(a.split(":")[0]) - Number(b.split(":")[0]));
+    const dps = cls === 2 ? Math.round(num(scale.unroundedDps) * 100) / 100 : 0;
+    return {
+        inv, ilvl, req, quality, cls, sub,
+        allow: classMask(item.classAllowlist),
+        raceLo: -1,
+        raceHi: -1,
+        unique: item.unique ? 1 : 0,
+        armor,
+        dps,
+        skill: 0,
+        skillRank: 0,
+        bind: num(item.bindType),
+        stats: stats.join(","),
+    };
+}
+
+function itemLine(id, row) {
+    return "    [" + id + "] = { " +
+        [row.inv, row.ilvl, row.req, row.quality, row.cls, row.sub, row.allow, row.raceLo, row.raceHi, row.unique, row.armor, row.dps, row.skill, row.skillRank, row.bind].join(", ") +
+        (row.stats ? ", " + luaString(row.stats) : "") +
+        " },";
+}
+
 (async () => {
-    const [sparse, items, rppRows, one, two, oneC, twoC, thrown, wand, armorTotal, armorQual, armorLoc, armorShield] = await Promise.all([
+    const [sparse, items, rppRows, one, two, oneC, twoC, thrown, wand, armorTotal, armorQual, armorLoc, armorShield, db] = await Promise.all([
         table("ItemSparse"),
         table("Item"),
         table("RandPropPoints"),
@@ -170,6 +290,7 @@ function luaString(s) {
         table("ItemArmorQuality"),
         table("ArmorLocation"),
         table("ItemArmorShield"),
+        loadDb(),
     ]);
 
     const itemById = byId(items);
@@ -188,6 +309,7 @@ function luaString(s) {
     const shield = byLevel(armorShield);
 
     const lines = [];
+    const seen = new Set();
     for (const sp of sparse) {
         const id = num(sp.ID);
         const it = itemById.get(id);
@@ -214,12 +336,20 @@ function luaString(s) {
         const skill = num(sp.RequiredSkill);
         const skillRank = num(sp.RequiredSkillRank);
         const unique = num(sp.MaxCount) === 1 ? 1 : 0;
-        lines.push(
-            "    [" + id + "] = { " +
-            [inv, ilvl, req, quality, cls, sub, allow, raceLo, raceHi, unique, armor, dps, skill, skillRank].join(", ") +
-            (stats ? ", " + luaString(stats) : "") +
-            " },"
-        );
+        const bind = num(sp.Bonding);
+        lines.push(itemLine(id, { inv, ilvl, req, quality, cls, sub, allow, raceLo, raceHi, unique, armor, dps, skill, skillRank, bind, stats }));
+        seen.add(id);
+    }
+    // Forever ItemSparse omits many bind-on-pickup rows. wowsims Forever (MIT) still has those facts.
+    let filled = 0;
+    for (const item of db.items || []) {
+        const id = num(item.id);
+        if (!id || seen.has(id)) continue;
+        const row = simFacts(item, itemById.get(id));
+        if (!row) continue;
+        lines.push(itemLine(id, row));
+        seen.add(id);
+        filled++;
     }
     lines.sort((a, b) => {
         const ida = Number(a.match(/\[(\d+)\]/)[1]);
@@ -229,9 +359,11 @@ function luaString(s) {
 
     const body = [
         "-- Generated by Tools/build-items.js from Forever client tables, build " + BUILD + ".",
+        "-- Rows missing from ItemSparse are filled from the wowsims Forever database (MIT).",
+        "-- https://github.com/wowsims/forever",
         "-- Game data (c) Blizzard Entertainment, used as facts.",
-        "-- [id] = { inv, ilvl, req, quality, class, subclass, allowClass, raceLo, raceHi, unique, armor, dps, skill, skillRank, stats }",
-        "-- stats is \"stat:value,...\" with the client's item-mod ids.",
+        "-- [id] = { inv, ilvl, req, quality, class, subclass, allowClass, raceLo, raceHi, unique, armor, dps, skill, skillRank, bind, stats }",
+        "-- bind is the client's Bonding value. 2 is bind on equip. stats is \"stat:value,...\" with the client's item-mod ids.",
         "",
         "local _, ns = ...",
         "",
@@ -247,7 +379,7 @@ function luaString(s) {
     ].join("\n");
 
     fs.writeFileSync(OUT, body);
-    console.log("wrote", lines.length, "items to", OUT);
+    console.log("wrote", lines.length, "items to", OUT, "(" + filled + " filled from wowsims)");
 })().catch((err) => {
     console.error(err);
     process.exit(1);

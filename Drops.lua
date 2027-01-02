@@ -124,12 +124,18 @@ local function npcLine(npcId, chance)
     rank = secret(rank) and 0 or (rank or 0)
     local zoneId = db.Npc.zoneID(npcId)
     zoneId = secret(zoneId) and nil or zoneId
+    local minLevel = db.Npc.minLevel and db.Npc.minLevel(npcId)
+    minLevel = (secret(minLevel) or type(minLevel) ~= "number" or minLevel <= 0) and nil or minLevel
+    local maxLevel = db.Npc.maxLevel and db.Npc.maxLevel(npcId)
+    maxLevel = (secret(maxLevel) or type(maxLevel) ~= "number" or maxLevel <= 0) and nil or maxLevel
     local place, dungeon = dungeonName(zoneId)
     return {
         npc = name,
         boss = rank >= 1,
         place = place,
         dungeon = dungeon,
+        minLevel = minLevel,
+        maxLevel = maxLevel,
         chance = type(chance) == "number" and chance or nil,
         kind = "drop",
     }
@@ -612,9 +618,14 @@ function Drops.Summary(itemId)
     return table.concat(bits, " · ")
 end
 
+function Drops.QuestSide(questId, stored)
+    return questSide(loadDb(), questId, stored)
+end
+
 function Drops.Reset()
     tried = false
     lib = nil
     rates = nil
     wipe(cache)
+    storedSide = nil
 end
